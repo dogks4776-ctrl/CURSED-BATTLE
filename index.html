@@ -1,0 +1,612 @@
+
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>CURSED BATTLE</title>
+
+<style>
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #101522;
+  touch-action: none;
+  overscroll-behavior: none;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+#ui {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+}
+
+#title {
+  position: absolute;
+  top: max(20px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  color: white;
+  font: bold 19px Arial;
+  letter-spacing: 4px;
+  text-shadow: 0 2px 12px #000;
+}
+
+#help {
+  position: absolute;
+  top: max(52px, calc(env(safe-area-inset-top) + 32px));
+  width: 100%;
+  text-align: center;
+  color: #aabbd5;
+  font: 11px Arial;
+  line-height: 1.7;
+}
+
+#joystick {
+  position: absolute;
+  left: max(25px, env(safe-area-inset-left));
+  bottom: max(30px, env(safe-area-inset-bottom));
+  width: 145px;
+  height: 145px;
+  border-radius: 50%;
+  border: 2px solid #ffffff55;
+  background: #aabbdd22;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+#stick {
+  position: absolute;
+  width: 62px;
+  height: 62px;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: #c9dcff99;
+  border: 2px solid #ffffffaa;
+  pointer-events: none;
+}
+
+#jump {
+  position: absolute;
+  right: max(30px, env(safe-area-inset-right));
+  bottom: max(42px, env(safe-area-inset-bottom));
+  width: 92px;
+  height: 92px;
+  border-radius: 50%;
+  background: #527dff99;
+  border: 2px solid #c4d4ff;
+  color: white;
+  font-size: 16px;
+  font-weight: bold;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+#jump:active {
+  background: #7195ff;
+  transform: scale(.94);
+}
+
+#status {
+  position: absolute;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  color: #ffffff88;
+  font: 10px Arial;
+  white-space: nowrap;
+}
+
+@media (pointer:fine) {
+  #joystick, #jump { opacity: .3; }
+}
+</style>
+</head>
+
+<body>
+
+<div id="ui">
+  <div id="title">CURSED BATTLE</div>
+
+  <div id="help">
+    PC: WASD / SPACE / MOUSE DRAG<br>
+    iPad: LEFT MOVE / RIGHT SWIPE / JUMP
+  </div>
+
+  <div id="joystick">
+    <div id="stick"></div>
+  </div>
+
+  <button id="jump">JUMP</button>
+  <div id="status">3D BATTLE SYSTEM : PROTOTYPE 01</div>
+</div>
+
+<script type="module">
+import * as THREE from
+'https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js';
+
+// =====================================
+// 1. SCENE
+// =====================================
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x101522);
+scene.fog = new THREE.Fog(0x101522, 20, 55);
+
+const camera = new THREE.PerspectiveCamera(
+  65, innerWidth / innerHeight, 0.1, 100
+);
+
+const renderer = new THREE.WebGLRenderer({
+  antialias: true,
+  powerPreference: 'high-performance'
+});
+
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+
+document.body.appendChild(renderer.domElement);
+
+// =====================================
+// 2. LIGHTING
+// =====================================
+
+scene.add(new THREE.HemisphereLight(
+  0xaacaff, 0x252535, 2
+));
+
+const light = new THREE.DirectionalLight(0xffffff, 2.5);
+light.position.set(8, 15, 8);
+light.castShadow = true;
+light.shadow.mapSize.set(1024, 1024);
+light.shadow.camera.left = -16;
+light.shadow.camera.right = 16;
+light.shadow.camera.top = 16;
+light.shadow.camera.bottom = -16;
+scene.add(light);
+
+// =====================================
+// 3. ARENA
+// =====================================
+
+const SIZE = 24;
+const HALF = SIZE / 2;
+
+const floor = new THREE.Mesh(
+  new THREE.PlaneGeometry(SIZE, SIZE),
+  new THREE.MeshStandardMaterial({
+    color: 0x252d40,
+    roughness: 0.85
+  })
+);
+
+floor.rotation.x = -Math.PI / 2;
+floor.receiveShadow = true;
+scene.add(floor);
+
+const grid = new THREE.GridHelper(
+  SIZE, 24, 0x8299c5, 0x485873
+);
+
+grid.position.y = 0.02;
+scene.add(grid);
+
+// Arena boundary
+const points = [
+  new THREE.Vector3(-HALF, .04, -HALF),
+  new THREE.Vector3(HALF, .04, -HALF),
+  new THREE.Vector3(HALF, .04, HALF),
+  new THREE.Vector3(-HALF, .04, HALF),
+  new THREE.Vector3(-HALF, .04, -HALF)
+];
+
+const border = new THREE.Line(
+  new THREE.BufferGeometry().setFromPoints(points),
+  new THREE.LineBasicMaterial({ color: 0x8baaff })
+);
+
+scene.add(border);
+
+// =====================================
+// 4. TEMPORARY PLAYER
+// =====================================
+
+const player = new THREE.Group();
+scene.add(player);
+
+const body = new THREE.Mesh(
+  new THREE.CapsuleGeometry(.42, .9, 6, 12),
+  new THREE.MeshStandardMaterial({
+    color: 0x397cff,
+    roughness: .35,
+    metalness: .15
+  })
+);
+
+body.position.y = .87;
+body.castShadow = true;
+player.add(body);
+
+// Front marker
+const marker = new THREE.Mesh(
+  new THREE.SphereGeometry(.11, 12, 12),
+  new THREE.MeshBasicMaterial({ color: 0xffffff })
+);
+
+marker.position.set(0, 1.12, -.405);
+player.add(marker);
+
+// Ground shadow
+const shadow = new THREE.Mesh(
+  new THREE.CircleGeometry(.55, 24),
+  new THREE.MeshBasicMaterial({
+    color: 0x000000,
+    transparent: true,
+    opacity: .25
+  })
+);
+
+shadow.rotation.x = -Math.PI / 2;
+shadow.position.y = .025;
+player.add(shadow);
+
+// =====================================
+// 5. MOVEMENT SETTINGS
+// =====================================
+
+const keys = {};
+
+const SPEED = 6;
+const GRAVITY = -20;
+const JUMP_POWER = 8;
+
+let velocityY = 0;
+let grounded = true;
+
+let joystickX = 0;
+let joystickY = 0;
+
+let yaw = 0;
+let pitch = .28;
+
+const cameraDistance = 7;
+
+// =====================================
+// 6. KEYBOARD
+// =====================================
+
+window.addEventListener('keydown', e => {
+  if ([
+    'Space', 'ArrowUp', 'ArrowDown',
+    'ArrowLeft', 'ArrowRight'
+  ].includes(e.code)) {
+    e.preventDefault();
+  }
+
+  keys[e.code] = true;
+
+  if (e.code === 'Space' && !e.repeat) {
+    jump();
+  }
+});
+
+window.addEventListener('keyup', e => {
+  keys[e.code] = false;
+});
+
+window.addEventListener('blur', () => {
+  Object.keys(keys).forEach(k => keys[k] = false);
+});
+
+function jump() {
+  if (!grounded) return;
+
+  velocityY = JUMP_POWER;
+  grounded = false;
+}
+
+// =====================================
+// 7. JOYSTICK
+// =====================================
+
+const joystick = document.getElementById('joystick');
+const stick = document.getElementById('stick');
+
+let stickPointer = null;
+
+joystick.addEventListener('pointerdown', e => {
+  if (stickPointer !== null) return;
+
+  e.preventDefault();
+  e.stopPropagation();
+
+  stickPointer = e.pointerId;
+  joystick.setPointerCapture(e.pointerId);
+
+  moveStick(e);
+});
+
+joystick.addEventListener('pointermove', e => {
+  if (e.pointerId !== stickPointer) return;
+
+  e.preventDefault();
+  moveStick(e);
+});
+
+function moveStick(e) {
+  const rect = joystick.getBoundingClientRect();
+
+  let dx = e.clientX - (rect.left + rect.width / 2);
+  let dy = e.clientY - (rect.top + rect.height / 2);
+
+  const radius = 52;
+  const distance = Math.hypot(dx, dy);
+
+  if (distance > radius) {
+    dx = dx / distance * radius;
+    dy = dy / distance * radius;
+  }
+
+  joystickX = dx / radius;
+  joystickY = dy / radius;
+
+  stick.style.left = `calc(50% + ${dx}px)`;
+  stick.style.top = `calc(50% + ${dy}px)`;
+}
+
+function resetStick() {
+  stickPointer = null;
+  joystickX = 0;
+  joystickY = 0;
+  stick.style.left = '50%';
+  stick.style.top = '50%';
+}
+
+joystick.addEventListener('pointerup', e => {
+  if (e.pointerId === stickPointer) resetStick();
+});
+
+joystick.addEventListener('pointercancel', e => {
+  if (e.pointerId === stickPointer) resetStick();
+});
+
+joystick.addEventListener('lostpointercapture', () => {
+  if (stickPointer !== null) resetStick();
+});
+
+// =====================================
+// 8. JUMP BUTTON
+// =====================================
+
+document.getElementById('jump')
+.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  e.stopPropagation();
+  jump();
+});
+
+// =====================================
+// 9. CAMERA TOUCH / MOUSE
+// =====================================
+
+let cameraPointer = null;
+let lastX = 0;
+let lastY = 0;
+
+renderer.domElement.addEventListener('pointerdown', e => {
+  if (cameraPointer !== null) return;
+
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+  if (
+    e.pointerType !== 'mouse' &&
+    e.clientX < innerWidth * .48
+  ) return;
+
+  cameraPointer = e.pointerId;
+  lastX = e.clientX;
+  lastY = e.clientY;
+
+  renderer.domElement.setPointerCapture(e.pointerId);
+});
+
+renderer.domElement.addEventListener('pointermove', e => {
+  if (e.pointerId !== cameraPointer) return;
+
+  const dx = e.clientX - lastX;
+  const dy = e.clientY - lastY;
+
+  lastX = e.clientX;
+  lastY = e.clientY;
+
+  yaw -= dx * .006;
+  pitch -= dy * .004;
+
+  pitch = THREE.MathUtils.clamp(pitch, -.15, .85);
+});
+
+function releaseCamera(e) {
+  if (e.pointerId === cameraPointer) {
+    cameraPointer = null;
+  }
+}
+
+renderer.domElement.addEventListener('pointerup', releaseCamera);
+renderer.domElement.addEventListener('pointercancel', releaseCamera);
+renderer.domElement.addEventListener('lostpointercapture', releaseCamera);
+
+// =====================================
+// 10. BROWSER GESTURE PREVENTION
+// =====================================
+
+document.addEventListener('contextmenu', e => e.preventDefault());
+
+['gesturestart', 'gesturechange', 'gestureend']
+.forEach(type => {
+  document.addEventListener(type, e => {
+    e.preventDefault();
+  }, { passive: false });
+});
+
+window.addEventListener('wheel', e => {
+  if (e.ctrlKey) e.preventDefault();
+}, { passive: false });
+
+// =====================================
+// 11. PLAYER UPDATE
+// =====================================
+
+const forward = new THREE.Vector3();
+const right = new THREE.Vector3();
+const direction = new THREE.Vector3();
+
+function updatePlayer(dt) {
+  let x = 0;
+  let z = 0;
+
+  if (keys.KeyA) x--;
+  if (keys.KeyD) x++;
+  if (keys.KeyW) z--;
+  if (keys.KeyS) z++;
+
+  x += joystickX;
+  z += joystickY;
+
+  const length = Math.hypot(x, z);
+
+  if (length > 1) {
+    x /= length;
+    z /= length;
+  }
+
+  forward.set(-Math.sin(yaw), 0, -Math.cos(yaw));
+  right.set(Math.cos(yaw), 0, -Math.sin(yaw));
+
+  direction.set(0, 0, 0);
+  direction.addScaledVector(forward, -z);
+  direction.addScaledVector(right, x);
+
+  if (direction.lengthSq() > .001) {
+    direction.normalize();
+
+    player.position.addScaledVector(
+      direction, SPEED * dt
+    );
+
+    player.rotation.y = Math.atan2(
+      -direction.x, -direction.z
+    );
+  }
+
+  velocityY += GRAVITY * dt;
+  player.position.y += velocityY * dt;
+
+  if (player.position.y <= 0) {
+    player.position.y = 0;
+    velocityY = 0;
+    grounded = true;
+  }
+
+  const limit = HALF - .6;
+
+  player.position.x = THREE.MathUtils.clamp(
+    player.position.x, -limit, limit
+  );
+
+  player.position.z = THREE.MathUtils.clamp(
+    player.position.z, -limit, limit
+  );
+
+  shadow.material.opacity = THREE.MathUtils.clamp(
+    .25 - player.position.y * .08, .08, .25
+  );
+}
+
+// =====================================
+// 12. THIRD PERSON CAMERA
+// =====================================
+
+const target = new THREE.Vector3();
+const desired = new THREE.Vector3();
+
+function updateCamera(dt) {
+  target.set(
+    player.position.x,
+    player.position.y + 1.4,
+    player.position.z
+  );
+
+  const horizontal = cameraDistance * Math.cos(pitch);
+
+  desired.set(
+    target.x + Math.sin(yaw) * horizontal,
+    target.y + cameraDistance * Math.sin(pitch),
+    target.z + Math.cos(yaw) * horizontal
+  );
+
+  const smooth = 1 - Math.exp(-8 * dt);
+
+  camera.position.lerp(desired, smooth);
+  camera.lookAt(target);
+}
+
+// =====================================
+// 13. RESIZE
+// =====================================
+
+window.addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+});
+
+// =====================================
+// 14. GAME LOOP
+// =====================================
+
+const clock = new THREE.Clock();
+
+function animate() {
+  requestAnimationFrame(animate);
+
+  const dt = Math.min(clock.getDelta(), .05);
+
+  updatePlayer(dt);
+  updateCamera(dt);
+
+  renderer.render(scene, camera);
+}
+
+updateCamera(.016);
+animate();
+
+console.log('CURSED BATTLE READY!');
+</script>
+</body>
+</html>
